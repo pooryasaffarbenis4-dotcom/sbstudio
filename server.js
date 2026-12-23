@@ -9,7 +9,7 @@ const ROOT = path.dirname(fileURLToPath(import.meta.url));
 loadEnv();
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 const API_KEY = process.env.GEMINI_API_KEY || '';
 const MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
 const MAX_TOKENS = Number(process.env.GEMINI_MAX_TOKENS) || 400;
@@ -58,33 +58,82 @@ const MIME = {
 };
 const BLOCKED = new Set(['server.js', 'package.json', 'package-lock.json', 'stats.json']);
 
-// آمار زنده: کاربران آنلاین و بازدید یکتای روزانه
+// آمار زنده: کاربران آنلاین و بازدید امروز
+// هر بار باز کردن یا رفرش صفحه یک بازدید حساب می‌شود (برای هر تب یک شناسه تازه ساخته می‌شود).
 const STATS_FILE = path.join(ROOT, 'stats.json');
 const ONLINE_TTL = 45000;
 const dayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' });
 const todayKey = () => dayFormatter.format(new Date());
 const online = new Map(); // sid -> { vid, lastSeen }
-let stats = loadStats();
+const countedSids = new Set(); // تب‌هایی که بازدیدشان امروز شمرده شده
+let stats = { day: todayKey(), count: 0 };
 let statsSaveTimer = null;
 
-function loadStats() {
-  const day = todayKey();
+// ذخیره آمار روی گیت‌هاب؛ برای میزبان‌های رایگان که دیسک ماندگار ندارند
+const GH_STATS_TOKEN = process.env.STATS_GH_TOKEN || '';
+const GH_STATS_REPO = process.env.STATS_GH_REPO || '';
+const GH_STATS_BRANCH = process.env.STATS_GH_BRANCH || 'stats';
+const GH_STATS_PATH = 'stats.json';
+let ghStatsSha = null;
+const useGitHubStats = Boolean(GH_STATS_TOKEN && GH_STATS_REPO);
+
+function validStats(parsed) {
+  if (!parsed || parsed.day !== todayKey()) return null;
+  const count = Number(parsed.count);
+  return Number.isFinite(count) ? { day: parsed.day, count: Math.max(0, Math.floor(count)) } : null;
+}
+
+function loadLocalStats() {
   try {
-    const parsed = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'));
-    if (parsed && parsed.day === day && Array.isArray(parsed.visitors)) {
-      const visitors = new Set(parsed.visitors.filter(v => typeof v === 'string').slice(0, 200000));
-      return { day, count: Math.max(Number(parsed.count) || 0, visitors.size), visitors };
+    return validStats(JSON.parse(fs.readFileSync(STATS_FILE, 'utf8')));
+  } catch {
+    return null;
+  }
+}
+
+async function loadGitHubStats() {
+  try {
+    const res = await fetch(`https://api.github.com/repos/${GH_STATS_REPO}/contents/${GH_STATS_PATH}?ref=${GH_STATS_BRANCH}`, {
+      headers: { Authorization: `Bearer ${GH_STATS_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'sbstudio' }
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    ghStatsSha = body.sha;
+    return validStats(JSON.parse(Buffer.from(body.content, 'base64').toString('utf8')));
+  } catch (err) {
+    console.warn('Cannot load stats from GitHub:', err.message);
+    return null;
+  }
+}
+
+async function saveGitHubStats() {
+  try {
+    const content = Buffer.from(JSON.stringify({ day: stats.day, count: stats.count })).toString('base64');
+    const res = await fetch(`https://api.github.com/repos/${GH_STATS_REPO}/contents/${GH_STATS_PATH}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${GH_STATS_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'sbstudio', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'Update stats', content, branch: GH_STATS_BRANCH, ...(ghStatsSha ? { sha: ghStatsSha } : {}) })
+    });
+    if (res.ok) {
+      const body = await res.json();
+      ghStatsSha = body?.content?.sha || ghStatsSha;
+    } else {
+      console.warn('Cannot save stats to GitHub: HTTP', res.status);
     }
-  } catch {}
-  return { day, count: 0, visitors: new Set() };
+  } catch (err) {
+    console.warn('Cannot save stats to GitHub:', err.message);
+  }
 }
 
 function saveStats() {
   if (statsSaveTimer) return;
   statsSaveTimer = setTimeout(() => {
     statsSaveTimer = null;
-    const data = { day: stats.day, count: stats.count, visitors: [...stats.visitors] };
-    fs.writeFile(STATS_FILE, JSON.stringify(data), err => {
+    if (useGitHubStats) {
+      saveGitHubStats();
+      return;
+    }
+    fs.writeFile(STATS_FILE, JSON.stringify({ day: stats.day, count: stats.count }), err => {
       if (err) console.warn('Cannot save stats:', err.message);
     });
   }, 500);
@@ -93,9 +142,18 @@ function saveStats() {
 function ensureToday() {
   const day = todayKey();
   if (stats.day !== day) {
-    stats = { day, count: 0, visitors: new Set() };
+    stats = { day, count: 0 };
+    countedSids.clear();
     saveStats();
   }
+}
+
+if (useGitHubStats) {
+  const saved = await loadGitHubStats();
+  if (saved) stats = saved;
+} else {
+  const saved = loadLocalStats();
+  if (saved) stats = saved;
 }
 
 function onlineCount() {
@@ -174,7 +232,7 @@ async function handleChat(req, res) {
   if (!API_KEY) {
     return sendJson(res, 503, { error: 'missing_key' });
   }
-  const ip = req.socket.remoteAddress || 'unknown';
+  const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || 'unknown';
   if (isLimited(ip)) {
     return sendJson(res, 429, { error: 'rate_limited' });
   }
@@ -313,8 +371,8 @@ async function handleHeartbeat(req, res) {
 
   ensureToday();
   online.set(sid, { vid, lastSeen: Date.now() });
-  if (!stats.visitors.has(vid)) {
-    stats.visitors.add(vid);
+  if (!countedSids.has(sid)) {
+    countedSids.add(sid);
     stats.count += 1;
     saveStats();
   }
