@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SBStudio">
+  <defs>
+    <linearGradient id="sb-accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff8a6f"/>
+      <stop offset="1" stop-color="#e0442c"/>
+    </linearGradient>
+    <linearGradient id="sb-badge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff6a4d"/>
+      <stop offset="1" stop-color="#e0442c"/>
+    </linearGradient>
+    <radialGradient id="sb-glow" cx="50%" cy="30%" r="75%">
+      <stop offset="0" stop-color="#ed5438" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#ed5438" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- پس‌زمینه تیره گوشه‌گردد، مثل لوگوی قبلی -->
+  <rect width="64" height="64" rx="15" fill="#0b0c0f"/>
+  <rect width="64" height="64" rx="15" fill="url(#sb-glow)"/>
+  <rect x=".75" y=".75" width="62.5" height="62.5" rx="14.25" fill="none" stroke="#ffffff" stroke-opacity=".16" stroke-width="1.5"/>
+
+  <!-- دکمه پخش به سبک یوتیوب و یوتیوب استودیو -->
+  <rect x="14" y="8" width="36" height="23" rx="7.5" fill="url(#sb-badge)"/>
+  <path d="M29.2 14.6c0-.8.9-1.3 1.6-.9l7.4 4.5c.7.4.7 1.4 0 1.8l-7.4 4.5c-.7.4-1.6-.1-1.6-.9V14.6Z" fill="#ffffff"/>
+
+  <!-- نام درست برند: SBStudio -->
+  <text x="32" y="46.5" text-anchor="middle" font-family="Arial, 'Segoe UI', sans-serif" font-weight="900" font-size="12.4" textLength="50" lengthAdjust="spacingAndGlyphs"><tspan fill="#f5f5f6">SB</tspan><tspan fill="url(#sb-accent)">Studio</tspan></text>
+
+  <!-- نشان کدنویسی، مثل لوگوی قبلی -->
+  <text x="32" y="56.5" text-anchor="middle" font-family="Consolas, 'Courier New', monospace" font-weight="700" font-size="6.6" fill="#ff8a6f" letter-spacing=".3">&lt;/&gt;</text>
+</svg>
